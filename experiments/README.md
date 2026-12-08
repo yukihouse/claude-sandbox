@@ -16,4 +16,4 @@ Rules (unlike `apps/`):
 
 | Experiment | What it checks |
 |---|---|
-| [`gradio-shutdown-signals/`](gradio-shutdown-signals/) | What happens to a running Gradio event handler (writing into a `TemporaryDirectory`) on Ctrl+C, `kill` and `kill -9` |
+| [`gradio-shutdown-signals/`](gradio-shutdown-signals/) | What happens to a running Gradio event handler (writing into a `TemporaryDirectory`) on Ctrl+C, `kill` and `kill -9`, and how to shut it down cleanly from the main thread |
