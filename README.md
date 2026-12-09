@@ -11,6 +11,8 @@ A monorepo of small demo apps. Each app lives in its own directory under
 | [`apps/version-checker/`](apps/version-checker/) | CLI that checks a Windows `.exe` has version information embedded |
 | [`apps/hyogen-no-hoka/`](apps/hyogen-no-hoka/) | 氷原の烽火, a browser real-time strategy game set in Antarctica (TypeScript + Vite, installable PWA on [GitHub Pages](https://yukihouse.github.io/claude-sandbox/)) |
 
+Throwaway verification code (no tests, no CI) lives under [`experiments/`](experiments/).
+
 ## Layout conventions
 
 - New apps go directly under `apps/<name>/`, grouped by app rather than by language.
