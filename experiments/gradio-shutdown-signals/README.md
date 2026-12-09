@@ -8,6 +8,7 @@
   ログは毎回 flush + fsync するので SIGKILL でも直前まで残る。
 - `GRADIO_GRACEFUL=1` で起動すると、メインスレッドで SIGINT / SIGTERM を受けて終了処理を行う版になる（下の「対策」）。
 - `GRADIO_CLEANUP=1` で起動すると、起動時に前回の残りを掃除する（下の「SIGKILL 対策」）。
+- `excel_job.py`: Windows 専用。Excel をジョブオブジェクトに入れ、Python と一緒に終了させる（未検証）。
 - `stale_cleanup.py`: 起動時の掃除の本体。`fake_excel.py` は Excel の代役。`check_cleanup.py` は掃除の安全面の確認。
 - `drive.py`: アプリを起動し、`gradio_client` でボタンを押し、書き込みが約2秒進んだところで
   シグナルを送って、終了後の一時ディレクトリの有無とログを表示する。
@@ -106,4 +107,18 @@ Windows では単純に消すと `PermissionError` になる。そこで、そ�
 - `.owner.json` を書く前に強制終了されたディレクトリは、持ち主が判断できないので残す。
   必要なら「一定時間以上前に作られたものは消す」などの規則を足す。
 - Excel を Windows のジョブオブジェクト（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）に入れておけば、
-  親の強制終了と同時に Excel も止まるので、起動時の掃除は削除だけで済む。両方を組み合わせるのがよい。
+  親の強制終了と同時に Excel も止まるので、起動時の掃除は削除だけで済む。両方を組み合わせるのがよい（次節）。
+
+## Windows: Excel をジョブオブジェクトに入れる（`excel_job.py`、未検証）
+
+Windows と Excel のある環境で動かしていない。実装だけ置いてある。
+
+- `KILL_ON_JOB_CLOSE` を付けたジョブを、プロセス全体で1つ作ってモジュール変数で持ち続ける。
+  Python プロセスがどう終わっても（`taskkill /F` でも）OS がハンドルを閉じ、ジョブ内の Excel が終了させられる。
+- `DispatchEx` で起動した Excel は Python の子プロセスではないので、pid を調べて自分でジョブに入れる。
+- `excel_app(tmpdir)` は、Excel の pid を `.owner.json` に記録してからジョブに入れる。
+  その間に強制終了されて Excel が残っても、起動時の掃除（`stale_cleanup`）が止める。
+- 正常に抜けるときは `xl.Quit()` を呼ぶ（ジョブ任せだと強制終了になり、未保存の内容が失われる）。
+- COM オブジェクトは作ったスレッドでしか使えない。Gradio の同期 handler はどのワーカースレッドで動くか
+  呼び出しごとに変わるので、`with excel_app(...)` は1回の handler 呼び出しの中で完結させる。
+- ジョブのハンドルは継承しない設定（セキュリティ属性 `None`）。継承した子プロセスが生きている間はジョブが閉じない。
