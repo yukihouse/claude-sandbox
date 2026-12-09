@@ -7,15 +7,19 @@
   メインスレッドには届いたシグナルを記録する処理（元のハンドラはそのまま呼ぶ）と `atexit` を仕込む。
   ログは毎回 flush + fsync するので SIGKILL でも直前まで残る。
 - `GRADIO_GRACEFUL=1` で起動すると、メインスレッドで SIGINT / SIGTERM を受けて終了処理を行う版になる（下の「対策」）。
+- `GRADIO_CLEANUP=1` で起動すると、起動時に前回の残りを掃除する（下の「SIGKILL 対策」）。
+- `stale_cleanup.py`: 起動時の掃除の本体。`fake_excel.py` は Excel の代役。`check_cleanup.py` は掃除の安全面の確認。
 - `drive.py`: アプリを起動し、`gradio_client` でボタンを押し、書き込みが約2秒進んだところで
   シグナルを送って、終了後の一時ディレクトリの有無とログを表示する。
 
 ## 実行
 
 ```bash
-uv run python drive.py <sync|async> <sigint|sigint2|sigterm|sigkill> <port> [graceful]
+uv run python drive.py <sync|async> <sigint|sigint2|sigterm|sigkill|sigkill_restart> <port> [graceful] [cleanup]
 # 例: uv run python drive.py sync sigint 7861            ログは logs/ に出る
 #     uv run python drive.py sync sigterm 7862 graceful   対策版
+#     uv run python drive.py sync sigkill_restart 7863 cleanup   SIGKILL -> 再起動で掃除
+uv run python check_cleanup.py   # 掃除の安全面 (Gradio なし)
 ```
 
 `sigint` は端末の Ctrl+C と同じくプロセスグループに SIGINT を送る。`sigint2` は0.1秒後にもう一度送る。
@@ -69,4 +73,37 @@ Gradio 本体には手を入れず、アプリ側だけで次のようにする�
 - 終了時には handler のスレッドが残っていない（`atexit` 時点のスレッドはメインのみ）。
 - 呼び出し側（`gradio_client`）はエラーで終わる。今回の環境では `gr.Error` のメッセージではなく
   `KeyError: 'unexpected_error'` になった（サーバーが直後に閉じるためと思われるが未調査）。
-- SIGKILL は捕まえられないので、残った一時ディレクトリは次回起動時に掃除するなど別の手当てが要る。
+- SIGKILL は捕まえられないので、残った一時ディレクトリは次回起動時に掃除する（次節）。
+
+## SIGKILL 対策: 起動時の掃除（`cleanup`）
+
+Excel のように、一時ディレクトリ内のファイルを開いたまま親より長生きするプロセスがあると、
+Windows では単純に消すと `PermissionError` になる。そこで、そのプロセスを止めてから消す。
+ただし PID は再利用されるので、PID だけを見て止めると無関係のプロセスを止めかねない。
+
+`stale_cleanup.py` の手順:
+
+1. handler は一時ディレクトリを作ったらすぐ `.owner.json` に持ち主（自分）の pid・起動時刻・名前を書く。
+   Excel などを起動したら、その pid・起動時刻・名前も追記する（`register_child`）。
+2. 起動時に `grsig_*` を走査し、持ち主の pid が生きていて起動時刻も一致するもの（別インスタンスが使用中）には触らない。
+3. 持ち主が居ないものは、記録した子プロセスのうち pid・起動時刻・名前がすべて一致するものだけを止める。
+4. 記録の前に強制終了された場合に備え、ディレクトリ内のファイルを開いている許可リスト内のプロセス
+   （`EXCEL.EXE` と、この検証用の `fake_excel.py`）も止める。
+5. 削除する。`PermissionError` なら0.5秒待って最大10回再試行し、それでも駄目なら次回起動に回す。
+
+結果（Linux。Excel の代わりに、別セッションで起動して `~$book.xlsx` を開いたままにする `fake_excel.py` を使用）:
+
+| シナリオ | 結果 |
+|---|---|
+| `sigkill_restart cleanup`（同期 / async） | SIGKILL 直後は一時ディレクトリも代役も残る。再起動時に代役を止めて削除（約2秒） |
+| `sigterm cleanup graceful` | handler が代役を止めてから `with` で削除（従来どおり） |
+| `check_cleanup.py` | 持ち主が生きている: 残す / 記録した子: 止めて削除 / PID 再利用（起動時刻が違う）: 止めずに削除 / 記録漏れの子: 開いているファイルから見つけて止めて削除 / `.owner.json` なし: 残す、の5件すべて期待どおり |
+
+注意:
+
+- Windows（本物の Excel、`PermissionError`、`psutil` の `open_files` が Excel のファイルを見られるか）は未検証。
+  Linux では開いているファイルも消せるので、ロック待ちの再試行は通っていない。
+- `.owner.json` を書く前に強制終了されたディレクトリは、持ち主が判断できないので残す。
+  必要なら「一定時間以上前に作られたものは消す」などの規則を足す。
+- Excel を Windows のジョブオブジェクト（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）に入れておけば、
+  親の強制終了と同時に Excel も止まるので、起動時の掃除は削除だけで済む。両方を組み合わせるのがよい。

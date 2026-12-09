@@ -2,13 +2,18 @@
 
 GRADIO_GRACEFUL=1 のとき: メインスレッドで SIGINT/SIGTERM を受けて中止フラグ (STOP) を立て、
 handler がそれを見て自分で抜け (with/finally で後片付け)、実行中の handler が終わってから
-サーバーを閉じる。"""
-import asyncio, atexit, os, signal, sys, tempfile, threading, time
+サーバーを閉じる。
+
+GRADIO_CLEANUP=1 のとき: 起動時に stale_cleanup.cleanup_stale() で前回の残りを掃除する。
+handler は一時ディレクトリに .owner.json を書き、Excel の代役 (fake_excel.py) を起動して記録する。"""
+import asyncio, atexit, os, signal, subprocess, sys, tempfile, threading, time
 import gradio as gr
+import stale_cleanup
 
 LOG = os.environ["LOG"]
 MODE = os.environ.get("MODE", "sync")
 GRACEFUL = os.environ.get("GRADIO_GRACEFUL") == "1"
+CLEANUP = os.environ.get("GRADIO_CLEANUP") == "1"
 STOP = threading.Event()  # 中止要求
 ACTIVE = 0  # 実行中の handler 数
 ACTIVE_LOCK = threading.Condition()
@@ -73,7 +78,33 @@ def _atexit():
 
 def body_enter():
     log("handler START")
-    return tempfile.TemporaryDirectory(prefix="grsig_")
+    return tempfile.TemporaryDirectory(prefix=stale_cleanup.PREFIX)
+
+
+class helper_guard:
+    """with を抜けるとき (例外でも) 代役を止める。TemporaryDirectory の削除より先に走る。"""
+    def __init__(self, p): self.p = p
+    def __enter__(self): return self.p
+    def __exit__(self, *exc): stop_helper(self.p)
+
+
+def start_helper(d):
+    """CLEANUP 時: 持ち主を記録し、Excel の代役を起動して記録する。"""
+    if not CLEANUP:
+        return None
+    stale_cleanup.write_owner(d)
+    here = os.path.dirname(os.path.abspath(__file__))
+    p = subprocess.Popen([sys.executable, os.path.join(here, "fake_excel.py"), d],
+                         start_new_session=True)
+    stale_cleanup.register_child(d, p.pid)
+    log(f"helper started pid={p.pid}")
+    return p
+
+
+def stop_helper(p):
+    if p is not None:
+        p.terminate(); p.wait()  # 実物の Excel なら xl.Quit()
+        log(f"helper stopped pid={p.pid}")
 
 
 def sync_handler():
@@ -86,7 +117,8 @@ def _sync_body():
     try:
         with body_enter() as d:
             path = d; log(f"tmpdir={d}")
-            with open(os.path.join(d, "out.txt"), "w") as f:
+            helper = start_helper(d)
+            with helper_guard(helper), open(os.path.join(d, "out.txt"), "w") as f:
                 for i in range(STEPS):
                     f.write(f"line {i}\n"); f.flush()
                     log(f"wrote {i}")
@@ -111,7 +143,8 @@ async def _async_body():
     try:
         with body_enter() as d:
             path = d; log(f"tmpdir={d}")
-            with open(os.path.join(d, "out.txt"), "w") as f:
+            helper = start_helper(d)
+            with helper_guard(helper), open(os.path.join(d, "out.txt"), "w") as f:
                 for i in range(STEPS):
                     f.write(f"line {i}\n"); f.flush()
                     log(f"wrote {i}")
@@ -133,6 +166,8 @@ with gr.Blocks() as demo:
 
 if __name__ == "__main__":
     log(f"launch MODE={MODE} gradio={gr.__version__}")
+    if CLEANUP:
+        stale_cleanup.cleanup_stale(log)
     try:
         if not GRACEFUL:
             demo.launch(server_port=int(os.environ["PORT"]))
