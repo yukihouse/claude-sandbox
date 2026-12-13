@@ -9,11 +9,16 @@ ruff (shared root `ruff.toml`, line length 100), 100% coverage required.
 100% coverage of game logic, data, save, view math and PWA helpers;
 GitHub Pages deploy from main).
 
+Throwaway verification code goes in `experiments/<name>/`, not `apps/`: no tests, no
+coverage, no ruff, no CI. Each one needs a `README.md` with what was checked, how to run
+it, versions and the result. Rules: [`experiments/README.md`](experiments/README.md).
+
 ## Checks (run inside each app you touched and show the output)
 
 - `apps/tetris/`: `uv run ruff check . && uv run ruff format --check . && uv run coverage run -m unittest discover -s tests && uv run coverage report -m`
 - `apps/antarctica-viz/`, `apps/version-checker/`: `uv run ruff check . && uv run ruff format --check . && uv run coverage run -m unittest discover -s tests -t . && uv run coverage report -m`
 - `apps/hyogen-no-hoka/`: `npm ci && npm run typecheck && npm run coverage && npm run build`
+- `experiments/<name>/`: none required; run it once and put the output in its README.
 
 Every PR gets an automated Claude review in CI (`.github/workflows/claude-review.yml`),
 so run `/code-review` before opening a PR only for large changes: a new feature, page or
