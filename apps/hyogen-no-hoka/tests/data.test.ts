@@ -6,9 +6,24 @@ import { PORTRAITS } from '../src/data/portraits';
 import { STAGES } from '../src/data/stages';
 import { inRiver } from '../src/game/geometry';
 
+const expectOnMap = (x: number, y: number) => {
+  expect(x).toBeGreaterThan(0);
+  expect(x).toBeLessThan(W);
+  expect(y).toBeGreaterThan(0);
+  expect(y).toBeLessThan(H);
+};
+
 describe('stage data', () => {
   it('has five chapters', () => {
     expect(STAGES.map((s) => s.no)).toEqual(['第一章', '第二章', '第三章', '第四章', '終章']);
+  });
+
+  it('draws early expeditions as camps and later ones as stations', () => {
+    expect(STAGES.map((s) => s.bases)).toEqual(['camp', 'camp', 'camp', 'station', 'station']);
+  });
+
+  it('gives every chapter its own terrain', () => {
+    expect(STAGES.map((s) => s.terrain)).toEqual(['shelf', 'glacier', 'sea', 'coast', 'plateau']);
   });
 
   it.each(STAGES.map((s, i) => [s.name, s, i] as const))('%s is playable', (_name, s) => {
@@ -16,10 +31,7 @@ describe('stage data', () => {
     expect(owners.has(1)).toBe(true);
     expect([...owners].some((o) => o >= 2)).toBe(true);
     for (const [x, y, , , troops] of s.castles) {
-      expect(x).toBeGreaterThan(0);
-      expect(x).toBeLessThan(W);
-      expect(y).toBeGreaterThan(0);
-      expect(y).toBeLessThan(H);
+      expectOnMap(x, y);
       expect(troops).toBeGreaterThan(0);
       // no base sits inside a crevasse field
       expect(inRiver(s.rivers, x, y)).toBe(false);
@@ -29,10 +41,7 @@ describe('stage data', () => {
     expect(s.win).not.toBe('');
     for (const [x, y, name] of s.places) {
       expect(name).not.toBe('');
-      expect(x).toBeGreaterThan(0);
-      expect(x).toBeLessThan(W);
-      expect(y).toBeGreaterThan(0);
-      expect(y).toBeLessThan(H);
+      expectOnMap(x, y);
       // place names stay clear of the bases
       for (const [cx, cy] of s.castles) expect(Math.hypot(cx - x, cy - y)).toBeGreaterThan(0.12);
     }
@@ -49,11 +58,6 @@ describe('factions', () => {
   it('lists the owners on a stage, player first and unmanned last', () => {
     expect(ownersIn(STAGES[0]!)).toEqual([1, 2, 0]);
     expect(ownersIn(STAGES[2]!)).toEqual([1, 2, 3, 0]);
-  });
-
-  it('draws early expeditions as camps and later ones as stations', () => {
-    expect(STAGES.map((s) => s.bases)).toEqual(['camp', 'camp', 'camp', 'station', 'station']);
-    expect(STAGES.map((s) => s.terrain)).toEqual(['shelf', 'glacier', 'sea', 'coast', 'plateau']);
   });
 });
 

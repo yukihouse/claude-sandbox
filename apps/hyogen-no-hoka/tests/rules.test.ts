@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LEVEL } from '../src/config';
 import { STAGES } from '../src/data/stages';
 import { arrive, castleAt, createState, defMult, incoming, send } from '../src/game/rules';
-import { state } from './helpers';
+import { army, state, twoBases } from './helpers';
 
 describe('createState', () => {
   it('builds castles and items from the stage definition', () => {
@@ -45,10 +45,10 @@ describe('defMult / incoming', () => {
       [1, 0, 2, 1, 5],
     ]);
     S.armies = [
-      { owner: 2, n: 4, to: 0, x: 0, y: 0 },
-      { owner: 2, n: 3, to: 0, x: 0, y: 0 },
-      { owner: 1, n: 9, to: 0, x: 0, y: 0 },
-      { owner: 2, n: 7, to: 1, x: 0, y: 0 },
+      army(2, 4, 0),
+      army(2, 3, 0),
+      army(1, 9, 0),
+      army(2, 7, 1),
     ];
     expect(incoming(S, castleAt(S, 0), (a) => a.owner === 2)).toBe(7);
   });
@@ -90,46 +90,48 @@ describe('send', () => {
 });
 
 describe('arrive', () => {
-  const setup = () =>
-    state([
-      [0, 0, 1, 1, 10],
-      [1, 0, 2, 1, 10],
-    ]);
-
   it('reinforces a friendly base', () => {
-    const S = setup();
-    arrive(S, { owner: 1, n: 5, to: 0, x: 0, y: 0 }, castleAt(S, 0));
+    const S = twoBases();
+    arrive(S, army(1, 5, 0), castleAt(S, 0));
     expect(castleAt(S, 0).troops).toBe(15);
   });
 
   it('wears down a base it cannot take, less so behind a wall', () => {
-    const S = setup();
+    const S = twoBases();
     const c = castleAt(S, 1);
-    arrive(S, { owner: 1, n: 4, to: 1, x: 0, y: 0 }, c);
+    arrive(S, army(1, 4, 1), c);
     expect(c.troops).toBe(6);
     c.wallUntil = 10;
-    arrive(S, { owner: 1, n: 4, to: 1, x: 0, y: 0 }, c);
+    arrive(S, army(1, 4, 1), c);
     expect(c.troops).toBe(4);
     expect(c.owner).toBe(2);
-    // exactly equal force holds the base
-    arrive(S, { owner: 1, n: 8, to: 1, x: 0, y: 0 }, c);
+  });
+
+  it.each([
+    ['without a wall', 0, 10],
+    ['behind a wall', 10, 20],
+  ])('holds a base attacked by exactly equal force %s', (_name, wallUntil, attackers) => {
+    const S = twoBases();
+    const c = castleAt(S, 1);
+    c.wallUntil = wallUntil;
+    arrive(S, army(1, attackers, 1), c);
     expect(c).toMatchObject({ owner: 2, troops: 0 });
   });
 
   it('lets the player capture a base', () => {
-    const S = setup();
+    const S = twoBases();
     const c = castleAt(S, 1);
     c.wallUntil = 1;
-    arrive(S, { owner: 1, n: 25, to: 1, x: 0, y: 0 }, c);
+    arrive(S, army(1, 25, 1), c);
     expect(c).toMatchObject({ owner: 1, troops: 5, wallUntil: 0, flash: 1 });
     expect(S.captured).toBe(1);
     expect(S.floaters).toEqual([{ x: 1, y: 0, text: '制圧', tone: 'player', age: 0 }]);
   });
 
   it('drops the selection when an enemy takes the selected base', () => {
-    const S = setup();
+    const S = twoBases();
     S.selected = 0;
-    arrive(S, { owner: 2, n: 11, to: 0, x: 0, y: 0 }, castleAt(S, 0));
+    arrive(S, army(2, 11, 0), castleAt(S, 0));
     expect(castleAt(S, 0).owner).toBe(2);
     expect(S.selected).toBeNull();
     expect(S.captured).toBe(0);
@@ -142,7 +144,7 @@ describe('arrive', () => {
       [1, 0, 0, 1, 2],
     ]);
     S.selected = 0;
-    arrive(S, { owner: 2, n: 5, to: 1, x: 0, y: 0 }, castleAt(S, 1));
+    arrive(S, army(2, 5, 1), castleAt(S, 1));
     expect(castleAt(S, 1).owner).toBe(2);
     expect(S.selected).toBe(0);
   });

@@ -52,8 +52,7 @@ class TestBoard(unittest.TestCase):
 
     def test_full_rows_detects_complete_lines(self):
         board = Board(width=3, height=3)
-        for col in range(3):
-            board.grid[1][col] = 1
+        board.grid[1] = [1, 1, 1]
         self.assertEqual(board.full_rows(), [1])
 
     def test_clear_rows_removes_and_shifts_down(self):

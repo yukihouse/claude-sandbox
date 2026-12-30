@@ -22,10 +22,11 @@ describe('loadProgress', () => {
     expect(loadProgress(store('{"unlocked":2}'))).toEqual({ unlocked: 2, cleared: [] });
   });
 
-  it('ignores malformed data', () => {
-    for (const bad of ['{', '5', '"x"', '{"unlocked":0}', '{"unlocked":"3"}', '{}']) {
-      expect(loadProgress(store(bad)), bad).toEqual({ unlocked: 1, cleared: [] });
-    }
+  it.each(['{', '5', '"x"', '{"unlocked":0}', '{"unlocked":"3"}', '{}'])('starts fresh from malformed data: %s', (bad) => {
+    expect(loadProgress(store(bad))).toEqual({ unlocked: 1, cleared: [] });
+  });
+
+  it('keeps the usable parts of partly malformed data', () => {
     expect(loadProgress(store('{"unlocked":2.7,"cleared":[0,"1",1.5,2]}'))).toEqual({
       unlocked: 2,
       cleared: [0, 2],

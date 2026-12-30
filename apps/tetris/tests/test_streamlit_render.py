@@ -1,18 +1,13 @@
-import random
 import unittest
 
+from tests.helpers import make_game
 from tetris import shapes
-from tetris.game import Game
 from tetris.streamlit_render import (
     COLORS,
     grid_with_current,
     render_board_html,
     render_next_piece_html,
 )
-
-
-def make_game(width=10, height=20, seed=0):
-    return Game(width=width, height=height, rng=random.Random(seed))
 
 
 class TestStreamlitRender(unittest.TestCase):

@@ -15,48 +15,35 @@ class TestMain(unittest.TestCase):
         self.addCleanup(self._tmp_dir.cleanup)
         self.tmp_path = Path(self._tmp_dir.name)
 
+    def write_exe(self, data: bytes) -> Path:
+        path = self.tmp_path / "sample.exe"
+        path.write_bytes(data)
+        return path
+
+    def run_cli(self, path: Path) -> tuple[int, str, str]:
+        """Run the CLI on `path`; return (exit code, stdout, stderr)."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            exit_code = main([str(path)])
+        return exit_code, out.getvalue().strip(), err.getvalue().strip()
+
     def test_cli_prints_ok_and_exits_zero_when_version_info_present(self):
-        exe_path = self.tmp_path / "with_version.exe"
-        exe_path.write_bytes(build_pe(build_version_resource_section(resource_type_id=16)))
-
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            exit_code = main([str(exe_path)])
-
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(out.getvalue().strip(), "ok")
+        exe_path = self.write_exe(build_pe(build_version_resource_section()))
+        self.assertEqual(self.run_cli(exe_path), (0, "ok", ""))
 
     def test_cli_prints_ng_and_exits_one_when_version_info_missing(self):
-        exe_path = self.tmp_path / "without_version.exe"
-        exe_path.write_bytes(build_pe(resource_section=None))
-
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            exit_code = main([str(exe_path)])
-
-        self.assertEqual(exit_code, 1)
-        self.assertEqual(out.getvalue().strip(), "ng")
+        exe_path = self.write_exe(build_pe(resource_section=None))
+        self.assertEqual(self.run_cli(exe_path), (1, "ng", ""))
 
     def test_cli_exits_two_on_missing_file(self):
-        missing_path = self.tmp_path / "does_not_exist.exe"
-
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            exit_code = main([str(missing_path)])
-
+        exit_code, _, err = self.run_cli(self.tmp_path / "does_not_exist.exe")
         self.assertEqual(exit_code, 2)
-        self.assertIn("error", err.getvalue())
+        self.assertIn("error", err)
 
     def test_cli_exits_two_on_invalid_pe_file(self):
-        bad_path = self.tmp_path / "not_an_exe.exe"
-        bad_path.write_bytes(b"this is not a PE file")
-
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            exit_code = main([str(bad_path)])
-
+        exit_code, _, err = self.run_cli(self.write_exe(b"this is not a PE file"))
         self.assertEqual(exit_code, 2)
-        self.assertIn("not a valid PE file", err.getvalue())
+        self.assertIn("not a valid PE file", err)
 
     def test_cli_requires_an_argument(self):
         with self.assertRaises(SystemExit):

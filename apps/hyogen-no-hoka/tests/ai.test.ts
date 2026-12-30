@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { aiThink } from '../src/game/ai';
 import { castleAt } from '../src/game/rules';
-import { state } from './helpers';
+import { army, state } from './helpers';
 
 describe('aiThink', () => {
   it('does nothing for a faction with no bases', () => {
@@ -20,8 +20,8 @@ describe('aiThink', () => {
         [0, 0, 1, 1, 10],
       ]);
       S.armies = [
-        { owner: 1, n: 20, to: 0, x: 0.5, y: 0 },
-        { owner: 2, n: 3, to: 0, x: 1.1, y: 0 },
+        army(1, 20, 0, 0.5),
+        army(2, 3, 0, 1.1),
       ];
       aiThink(S, 2);
       // shortfall 20 - 3 - 5 = 12 → min(30 - 4, 12 + 6) = 18
@@ -36,7 +36,7 @@ describe('aiThink', () => {
         [1.2, 0, 2, 1, 5],
         [0, 0, 1, 1, 1],
       ]);
-      S.armies = [{ owner: 1, n: 15, to: 0, x: 0.5, y: 0 }];
+      S.armies = [army(1, 15, 0, 0.5)];
       castleAt(S, 0).wallUntil = 99;
       aiThink(S, 2);
       // 15 vs 10×2: safe, no helper strong enough elsewhere, nothing to attack
@@ -49,7 +49,7 @@ describe('aiThink', () => {
         [1.0, 0, 2, 1, 13],
         [0, 0, 1, 3, 90],
       ]);
-      S.armies = [{ owner: 1, n: 40, to: 0, x: 0.1, y: 0 }];
+      S.armies = [army(1, 40, 0, 0.1)];
       aiThink(S, 2);
       expect(S.armies).toHaveLength(1);
     });
@@ -91,7 +91,7 @@ describe('aiThink', () => {
         [0.9, 0.5, 0, 1, 5],
         [0.5, 0.5, 0, 1, 8],
       ]);
-      S.armies = [{ owner: 2, n: 20, to: 1, x: 0.95, y: 0.5 }];
+      S.armies = [army(2, 20, 1, 0.95, 0.5)];
       aiThink(S, 2);
       expect(S.armies[1]).toMatchObject({ owner: 2, to: 2 });
     });
@@ -101,7 +101,7 @@ describe('aiThink', () => {
         [1, 0.5, 2, 1, 20],
         [0.8, 0.5, 1, 1, 1],
       ]);
-      S.armies = [{ owner: 1, n: 3, to: 1, x: 0.5, y: 0.5 }];
+      S.armies = [army(1, 3, 1, 0.5, 0.5)];
       aiThink(S, 2);
       // est = 1 + 0.8 × (0.2 / 0.11) + 3 ≈ 5.45 → ceil(6.55) + 3 = 10
       expect(S.armies[1]).toMatchObject({ owner: 2, n: 10, to: 1 });
@@ -128,21 +128,23 @@ describe('aiThink', () => {
       expect(S.armies).toEqual([]);
     });
 
-    it('needs both an enemy and two bases', () => {
-      const onlyNeutrals = state([
+    it('stays put when there is no enemy to face', () => {
+      const S = state([
         [1.0, 0.5, 2, 1, 2],
         [1.4, 0.5, 2, 1, 30],
         [0.2, 0.5, 0, 3, 90],
       ]);
-      aiThink(onlyNeutrals, 2);
-      expect(onlyNeutrals.armies).toEqual([]);
+      aiThink(S, 2);
+      expect(S.armies).toEqual([]);
+    });
 
-      const single = state([
+    it('stays put when it has only one base', () => {
+      const S = state([
         [1.4, 0.5, 2, 1, 30],
         [0.2, 0.5, 1, 3, 90],
       ]);
-      aiThink(single, 2);
-      expect(single.armies).toEqual([]);
+      aiThink(S, 2);
+      expect(S.armies).toEqual([]);
     });
   });
 });

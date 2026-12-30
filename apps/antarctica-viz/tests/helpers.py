@@ -8,13 +8,15 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def fixture(name: str) -> str:
-    return (FIXTURES / name).read_text(encoding="utf-8")
+    """A fixture decoded the way a download is: byte for byte, keeping CRLF and any BOM."""
+    return (FIXTURES / name).read_bytes().decode("utf-8")
 
 
 def sea_ice_text(start_year: int = 1979, end: date = date(2025, 9, 15)) -> str:
     lines = [" Year, Month, Day,     Extent,    Missing, Source Data", " YYYY, MM, DD, x, x, x"]
     day = date(start_year, 1, 1)
     while day <= end:
+        # Day of a non-leap year, with Feb 29 counted as Feb 28.
         doy = date(2001, day.month, min(day.day, 28 if day.month == 2 else 31)).timetuple().tm_yday
         extent = 11 - 8 * math.cos(2 * math.pi * (doy - 50) / 365) - 0.01 * (day.year - 1979)
         lines.append(f" {day.year}, {day.month:5d}, {day.day:5d}, {extent:10.3f}, 0.000, ['x']")

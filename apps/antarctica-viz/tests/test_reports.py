@@ -9,15 +9,11 @@ import unittest
 import pandas as pd
 
 from antarctic_viz import parsers, reports
-from tests.helpers import FIXTURES, reader_text
+from tests.helpers import fixture, reader_text
 
 TEMP = reports.ELEMENTS["temperature"]
 WIND = reports.ELEMENTS["wind_speed"]
 PRESSURE = reports.ELEMENTS["pressure"]
-
-
-def page(name: str) -> str:
-    return (FIXTURES / name).read_bytes().decode("utf-8")
 
 
 def report(summary: str, year: int = 2023, month: int = 5, **stats: str) -> reports.MonthlyReport:
@@ -30,7 +26,7 @@ def html(*sections: str) -> str:
 
 class TestParsing(unittest.TestCase):
     def test_current_layout(self):
-        r = reports.parse_report(page("jma_report_202602.html"), 2026, 2)
+        r = reports.parse_report(fixture("jma_report_202602.html"), 2026, 2)
         self.assertEqual(r.date, pd.Timestamp(2026, 2, 1))
         self.assertEqual(len(r.summary), 6)
         self.assertEqual(r.summary[0], "2月は、低気圧の接近・通過に伴い周期的に天気が変化した。")
@@ -42,7 +38,7 @@ class TestParsing(unittest.TestCase):
         self.assertEqual(r.full_text, "\n".join(r.summary))
 
     def test_older_layout_with_ten_day_periods(self):
-        r = reports.parse_report(page("jma_report_201007.html"), 2010, 7)
+        r = reports.parse_report(fixture("jma_report_201007.html"), 2010, 7)
         self.assertEqual([label for label, _ in r.periods], ["上旬", "中旬", "下旬"])
         self.assertIn("A級ブリザード", r.periods[2][1])
         self.assertTrue(r.full_text.endswith(r.periods[2][1]))
@@ -123,8 +119,8 @@ class TestEvents(unittest.TestCase):
 
     def test_event_table_and_yearly_counts(self):
         corpus = [
-            reports.parse_report(page("jma_report_201007.html"), 2010, 7),
-            reports.parse_report(page("jma_report_202602.html"), 2026, 2),
+            reports.parse_report(fixture("jma_report_201007.html"), 2010, 7),
+            reports.parse_report(fixture("jma_report_202602.html"), 2026, 2),
             report("カタバ風が吹いた。", 2026, 3),
         ]
         events = reports.event_table(corpus)
@@ -208,17 +204,17 @@ class TestExpressions(unittest.TestCase):
                 self.assertEqual(reports.classify(value, normals), level)
         self.assertIsNone(reports.classify(1.0, pd.Series([1.0] * 9 + [None])))
 
-    def test_expression_table(self):
+    def test_expression_table_compares_text_with_computed_class(self):
         temperature = parsers.parse_reader_monthly(reader_text(1957, 2024))
         normals = reports.normal_values(temperature, 2023, 5)
         self.assertEqual(len(normals), 30)
-        self.assertEqual(normals.index.size, normals.dropna().size)
+        self.assertFalse(normals.isna().any())
         warm = normals.max() + 1
         corpus = [
             report("月平均気温は平年よりかなり高かった。", 2023, 5, 平均気温=f"{warm}℃"),
             report("月平均気温は平年より低かった。", 2023, 6, 平均気温=f"{warm + 30}℃"),
-            report("月平均気温は平年並だった。", 2023, 7),
-            report("晴れた。", 2023, 8, 平均気温="-10.0℃"),
+            report("月平均気温は平年並だった。", 2023, 7),  # skipped: no statistic
+            report("晴れた。", 2023, 8, 平均気温="-10.0℃"),  # skipped: no expression
         ]
         table = reports.expression_table(corpus, {"temperature": temperature})
         self.assertEqual(list(table["text_label"]), ["かなり高い", "低い"])
@@ -227,9 +223,14 @@ class TestExpressions(unittest.TestCase):
         self.assertEqual(list(table["direction_match"]), [True, False])
         self.assertEqual(table["normal_period"].iloc[0], "1991–2020")
         self.assertAlmostEqual(table["anomaly"].iloc[0], warm - normals.mean())
+
+    def test_expression_table_skips_months_with_too_few_normal_years(self):
         short = parsers.parse_reader_monthly(reader_text(2015, 2024))
-        few_normals = [report("月平均気温は平年並だった。", 2023, 1, 平均気温="-1.0℃")]
-        self.assertTrue(reports.expression_table(few_normals, {"temperature": short}).empty)
+        corpus = [report("月平均気温は平年並だった。", 2023, 1, 平均気温="-1.0℃")]
+        self.assertTrue(reports.expression_table(corpus, {"temperature": short}).empty)
+
+    def test_expression_table_of_empty_corpus_keeps_its_columns(self):
+        temperature = parsers.parse_reader_monthly(reader_text(1957, 2024))
         empty = reports.expression_table([], {"temperature": temperature})
         self.assertTrue(empty.empty)
         self.assertIn("exact_match", empty)
