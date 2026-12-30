@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { CLASH, END_DELAY, FLOATER_LIFE, SPEED } from '../src/config';
 import { castleAt } from '../src/game/rules';
 import { update } from '../src/game/update';
-import type { Army } from '../src/types';
-import { state } from './helpers';
+import { army, state, twoBases } from './helpers';
 
-const army = (owner: Army['owner'], n: number, to: number, x: number, y = 0): Army => ({ owner, n, to, x, y });
 const never = () => {
   throw new Error('AI should not have thought');
 };
@@ -29,10 +27,7 @@ describe('update: bases', () => {
   });
 
   it('fades the capture flash', () => {
-    const S = state([
-      [0, 0, 1, 1, 10],
-      [1, 0, 2, 1, 10],
-    ]);
+    const S = twoBases();
     castleAt(S, 0).flash = 1;
     castleAt(S, 1).flash = 0.1;
     update(S, 0.5, never);
@@ -42,15 +37,6 @@ describe('update: bases', () => {
 });
 
 describe('update: armies', () => {
-  const twoBases = (rivers = false) =>
-    state(
-      [
-        [0, 0, 1, 1, 10],
-        [1, 0, 2, 1, 10],
-      ],
-      rivers ? { rivers: [{ w: 0.2, pts: [[0.5, -1], [0.5, 1]] }] } : {},
-    );
-
   it('marches towards the target', () => {
     const S = twoBases();
     S.armies = [army(1, 5, 1, 0)];
@@ -68,7 +54,7 @@ describe('update: armies', () => {
   });
 
   it('halves speed inside a crevasse field', () => {
-    const S = twoBases(true);
+    const S = twoBases({ rivers: [{ w: 0.2, pts: [[0.5, -1], [0.5, 1]] }] });
     S.armies = [army(1, 5, 1, 0.45)];
     update(S, 1, never);
     expect(S.armies[0]?.x).toBeCloseTo(0.45 + SPEED / 2);
@@ -104,12 +90,15 @@ describe('update: armies', () => {
     S.armies = [army(1, 2, 1, 0.5), army(1, 10, 1, 0.5), army(2, 2, 0, 0.5)];
     update(S, 0.001, never);
     expect(S.armies).toEqual([expect.objectContaining({ owner: 1, n: 10 })]);
+  });
 
+  it('lets a weakened army fight on until it is destroyed', () => {
+    const S = twoBases();
     // a survives b, then a dies against c; d is never reached
     S.armies = [army(1, 5, 1, 0.5), army(2, 2, 0, 0.5), army(2, 3, 0, 0.5), army(3, 9, 0, 0.5)];
     update(S, 0.001, never);
     expect(S.armies.map((x) => [x.owner, x.n])).toEqual([[3, 9]]);
-    expect(S.floaters.map((f) => f.text)).toEqual(['−2', '−2', '−3']);
+    expect(S.floaters.map((f) => f.text)).toEqual(['−2', '−3']);
   });
 
   it('ages floaters and drops old ones', () => {
@@ -126,10 +115,7 @@ describe('update: armies', () => {
 
 describe('update: AI timers', () => {
   it('counts down for factions with bases and resets after thinking', () => {
-    const S = state([
-      [0, 0, 1, 1, 10],
-      [1, 0, 2, 1, 10],
-    ]);
+    const S = twoBases();
     S.aiTimer = { 2: 0.5, 3: 0.5 };
     update(S, 0.2, never);
     expect(S.aiTimer).toEqual({ 2: 0.3, 3: 0.5 });

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from . import shapes
 from .board import Board
 
-# Simple offsets tried in order when a rotation would otherwise collide.
+# Simple (row, col) offsets tried in order when a rotation would otherwise collide.
 _WALL_KICKS = [(0, 0), (0, -1), (0, 1), (0, -2), (0, 2)]
 
 # Classic single/double/triple/tetris scoring, multiplied by (level + 1).
@@ -107,7 +107,7 @@ class Game:
         piece = self.current
         new_rotation = (piece.rotation + (1 if clockwise else -1)) % 4
         new_cells = shapes.get_cells(piece.name, new_rotation)
-        for d_col, d_row in ((0, 0), (-1, 0), (1, 0), (-2, 0), (2, 0)):
+        for d_row, d_col in _WALL_KICKS:
             if self.board.can_place(new_cells, piece.row + d_row, piece.col + d_col):
                 piece.rotation = new_rotation
                 piece.row += d_row

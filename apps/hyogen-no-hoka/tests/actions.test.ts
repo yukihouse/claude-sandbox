@@ -15,6 +15,7 @@ import {
 import { castleAt } from '../src/game/rules';
 import { state } from './helpers';
 
+/** Bases 0 and 1 are the player's, base 2 is the enemy's. */
 const setup = () =>
   state([
     [0, 0, 1, 1, 20],
@@ -115,7 +116,7 @@ describe('items', () => {
     expect(castleAt(S, 0).wallUntil).toBe(0);
   });
 
-  it('uses a waiting item on the tapped base, or cancels it', () => {
+  it('cancels a waiting item when an enemy base or empty ground is tapped', () => {
     const S = setup();
     S.mode = 'reinforce';
     tapInItemMode(S, 'reinforce', castleAt(S, 2));
@@ -123,6 +124,11 @@ describe('items', () => {
     S.mode = 'reinforce';
     tapInItemMode(S, 'reinforce', null);
     expect(S.mode).toBeNull();
+    expect(S.items.reinforce).toBe(1);
+  });
+
+  it('uses a waiting item on the tapped own base', () => {
+    const S = setup();
     S.mode = 'reinforce';
     tapInItemMode(S, 'reinforce', castleAt(S, 0));
     expect(castleAt(S, 0).troops).toBe(20 + REINFORCE_TROOPS);

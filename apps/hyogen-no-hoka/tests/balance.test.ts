@@ -2,19 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { STAGES } from '../src/data/stages';
 import { applyItem } from '../src/game/actions';
 import { aiThink } from '../src/game/ai';
+import { mulberry } from '../src/game/rng';
 import { createState, defMult, incoming } from '../src/game/rules';
 import { update } from '../src/game/update';
 import type { AiOwner } from '../src/types';
-
-/** Small seeded PRNG (mulberry32) so the balance check is deterministic. */
-function seeded(seed: number): () => number {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /**
  * Play stage `i` with a simple bot as the player: once a second it shields a
@@ -23,7 +14,7 @@ function seeded(seed: number): () => number {
 function botPlays(i: number, seed: number): boolean {
   const S = createState(i);
   S.running = true;
-  const rand = seeded(seed);
+  const rand = mulberry(seed);
   let wait = 0;
   while (S.t < 900) {
     if (update(S, 0.05, rand)) return S.result === 'win';

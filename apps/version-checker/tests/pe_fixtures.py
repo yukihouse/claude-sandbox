@@ -12,9 +12,25 @@ OPTIONAL_HEADER_SIZE = 224  # 96 fixed bytes + 16 data-directory entries * 8 byt
 DOS_HEADER_SIZE = 64
 SECTION_HEADER_SIZE = 40
 
-# Fixed header size when the file has exactly one section: DOS header +
-# "PE\0\0" + COFF file header + optional header + one section header.
-HEADER_SIZE = DOS_HEADER_SIZE + 4 + 20 + OPTIONAL_HEADER_SIZE + SECTION_HEADER_SIZE
+# File offsets of the headers, which always follow each other in this order.
+PE_SIGNATURE_OFFSET = DOS_HEADER_SIZE
+FILE_HEADER_OFFSET = PE_SIGNATURE_OFFSET + 4
+OPTIONAL_HEADER_OFFSET = FILE_HEADER_OFFSET + 20
+DATA_DIRECTORY_OFFSET = OPTIONAL_HEADER_OFFSET + 96
+SECTION_TABLE_OFFSET = OPTIONAL_HEADER_OFFSET + OPTIONAL_HEADER_SIZE
+
+# Total header size when the file has exactly one section.
+HEADER_SIZE = SECTION_TABLE_OFFSET + SECTION_HEADER_SIZE
+
+RT_ICON = 3
+RT_VERSION = 16
+SUBDIRECTORY_FLAG = 0x80000000  # set on directory entries that point at another directory
+
+# Where the parts of a single-leaf resource section start, relative to the
+# section. A directory is a 16-byte header plus 8 bytes per entry.
+NAME_DIR_OFFSET = 24
+LANG_DIR_OFFSET = 48
+DATA_ENTRY_OFFSET = 72
 
 VS_VERSION_INFO_KEY = "VS_VERSION_INFO\x00".encode("utf-16-le")
 
@@ -135,58 +151,46 @@ def _resource_directory(entries: list[tuple[int, int]]) -> bytes:
     return header + body
 
 
-def build_resource_section_skips_non_version_leaf_then_finds_version_info() -> bytes:
-    """Root -> name -> a language directory with two leaf entries: the
-    first does not resolve to version info (zero-length data), the second
-    does. Exercises the "keep scanning siblings" path."""
-    name_offset, lang_offset = 24, 48
-    non_version_entry_offset, version_entry_offset, version_offset = 80, 96, 112
-
-    root_dir = _resource_directory([(16, name_offset | 0x80000000)])
-    name_dir = _resource_directory([(1, lang_offset | 0x80000000)])
-    lang_dir = _resource_directory(
-        [(0x409, non_version_entry_offset), (0x40A, version_entry_offset)]
-    )
-
-    non_version_data_entry = struct.pack("<IIII", 0, 0, 0, 0)  # version_size == 0
-
-    fixed_file_info = struct.pack("<I", 0xFEEF04BD) + b"\x00" * 48
-    body = VS_VERSION_INFO_KEY + b"\x00\x00" + fixed_file_info
-    version_data = struct.pack("<HHH", 6 + len(body), len(fixed_file_info), 0) + body
-    resource_rva = HEADER_SIZE
-    version_data_entry = struct.pack(
-        "<IIII", resource_rva + version_offset, len(version_data), 0, 0
-    )
-
-    section = (
-        root_dir + name_dir + lang_dir + non_version_data_entry + version_data_entry + version_data
-    )
-    assert len(section) == version_offset + len(version_data)
-    return section
-
-
-def build_version_resource_section(resource_type_id: int = 16) -> bytes:
-    """Build a ".rsrc" section containing a 3-level resource directory
-    (type -> name -> language) with a single leaf resource of the given
-    type ID. When `resource_type_id` is RT_VERSION (16, the default) the
-    leaf's data is a minimal but valid VS_VERSIONINFO blob; otherwise it
-    is unused filler, letting tests build a resource section that has no
-    RT_VERSION entry at all.
-    """
-    name_offset, lang_offset, data_entry_offset, version_offset = 24, 48, 72, 88
-
-    root_dir = _resource_directory([(resource_type_id, name_offset | 0x80000000)])
-    name_dir = _resource_directory([(1, lang_offset | 0x80000000)])
-    lang_dir = _resource_directory([(0x409, data_entry_offset)])
-
+def _version_info_blob() -> bytes:
+    """A minimal but valid VS_VERSIONINFO structure."""
     fixed_file_info = struct.pack("<I", 0xFEEF04BD) + b"\x00" * 48
     assert len(fixed_file_info) == 52
     body = VS_VERSION_INFO_KEY + b"\x00\x00" + fixed_file_info  # pad key to 4-byte boundary
-    version_data = struct.pack("<HHH", 6 + len(body), len(fixed_file_info), 0) + body
+    return struct.pack("<HHH", 6 + len(body), len(fixed_file_info), 0) + body
 
-    resource_rva = HEADER_SIZE
-    data_entry = struct.pack("<IIII", resource_rva + version_offset, len(version_data), 0, 0)
 
-    section = root_dir + name_dir + lang_dir + data_entry + version_data
-    assert len(section) == version_offset + len(version_data)
+def _resource_section(resource_type_id: int, leaves: list[bytes]) -> bytes:
+    """Build a ".rsrc" section containing a 3-level resource directory
+    (type -> name -> language) with one language entry per item of `leaves`.
+    An empty leaf gets an all-zero data entry."""
+    root_dir = _resource_directory([(resource_type_id, NAME_DIR_OFFSET | SUBDIRECTORY_FLAG)])
+    name_dir = _resource_directory([(1, LANG_DIR_OFFSET | SUBDIRECTORY_FLAG)])
+
+    data_entries_offset = LANG_DIR_OFFSET + 16 + 8 * len(leaves)
+    lang_dir = _resource_directory(
+        [(0x409 + i, data_entries_offset + 16 * i) for i in range(len(leaves))]
+    )
+
+    data_entries = b""
+    leaf_offset = data_entries_offset + 16 * len(leaves)
+    for leaf in leaves:
+        leaf_rva = HEADER_SIZE + leaf_offset if leaf else 0
+        data_entries += struct.pack("<IIII", leaf_rva, len(leaf), 0, 0)
+        leaf_offset += len(leaf)
+
+    section = root_dir + name_dir + lang_dir + data_entries + b"".join(leaves)
+    assert len(section) == leaf_offset
     return section
+
+
+def build_version_resource_section(resource_type_id: int = RT_VERSION) -> bytes:
+    """A section with a single version-info leaf, filed under the given
+    resource type. Pass a type other than RT_VERSION to get a section that has
+    resources but no RT_VERSION entry."""
+    return _resource_section(resource_type_id, [_version_info_blob()])
+
+
+def build_multi_language_resource_section() -> bytes:
+    """An RT_VERSION resource with two language entries: the first is empty,
+    only the second holds version info."""
+    return _resource_section(RT_VERSION, [b"", _version_info_blob()])

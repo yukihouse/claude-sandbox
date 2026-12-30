@@ -173,20 +173,25 @@ class TestReadUpload(unittest.TestCase):
         self.assertEqual(df["date"].iloc[0], pd.Timestamp("1981-01-01"))
         self.assertAlmostEqual(df["value"].iloc[0], -1.2)
 
-    def test_jma_several_stations_and_repeated_elements(self):
+    def read_jma_with_second_station(self, station: str) -> pd.DataFrame:
+        """Upload a JMA file with 平均気温 for 昭和 and again for ``station``."""
         text = (
             "ダウンロードした時刻：2026/10/02 15:24:37\n\n"
-            ",昭和,昭和,昭和,南極点,\n"
+            f",昭和,昭和,昭和,{station},\n"
             "年月日,平均気温(℃),平均気温(℃),平均気温(℃),平均気温(℃),\n"
             ",,品質情報,均質番号,,\n"
             "2025/1/1,-1.0,8,1,-28.0\n"
         )
-        raw = parsers.read_upload(text.encode("cp932"))
+        return parsers.read_upload(text.encode("cp932"))
+
+    def test_jma_several_stations_are_named_in_the_columns(self):
+        raw = self.read_jma_with_second_station("南極点")
         self.assertEqual(
             list(raw.columns), ["年月日", "昭和 平均気温(℃)", "南極点 平均気温(℃)", "列5"]
         )
-        single = text.replace("南極点", "昭和")
-        raw = parsers.read_upload(single.encode("cp932"))
+
+    def test_jma_repeated_element_of_one_station_gets_a_distinct_name(self):
+        raw = self.read_jma_with_second_station("昭和")
         self.assertEqual(list(raw.columns), ["年月日", "平均気温(℃)", "平均気温(℃)'", "列5"])
 
     def test_jma_without_data_rows_raises(self):
@@ -211,8 +216,13 @@ class TestReadUpload(unittest.TestCase):
 
 class TestUnitFromLabel(unittest.TestCase):
     def test_unit_in_brackets_at_end(self):
-        self.assertEqual(parsers.unit_from_label("平均気温(℃)"), "℃")
-        self.assertEqual(parsers.unit_from_label("t [°C]"), "°C")
-        self.assertEqual(parsers.unit_from_label("δ18O H2O [‰ SMOW]"), "‰ SMOW")
-        self.assertEqual(parsers.unit_from_label("気圧（hPa）"), "hPa")
-        self.assertEqual(parsers.unit_from_label("value"), "")
+        cases = {
+            "平均気温(℃)": "℃",
+            "t [°C]": "°C",
+            "δ18O H2O [‰ SMOW]": "‰ SMOW",
+            "気圧（hPa）": "hPa",
+            "value": "",
+        }
+        for label, unit in cases.items():
+            with self.subTest(label=label):
+                self.assertEqual(parsers.unit_from_label(label), unit)
