@@ -5,6 +5,7 @@ __pycache__/
 .coverage
 .coverage.*
 htmlcov/
+python-coverage-comment-action.txt
 apps/*/dist/
 apps/*/build/
 experiments/*/logs/
