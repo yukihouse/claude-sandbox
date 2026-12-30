@@ -1,9 +1,7 @@
 # Tetris
 
-A terminal Tetris game, used as a small demo project for visualizing Python
-unit test coverage on pull requests.
-
-![Coverage badge](https://raw.githubusercontent.com/yukihouse/claude-sandbox/python-coverage-comment-action-data/badge.svg)
+A terminal Tetris game, used as a small demo project for Python unit test
+coverage in CI.
 
 Run every command below from this directory (`apps/tetris/`).
 
@@ -60,10 +58,8 @@ it, failing the build if the check doesn't pass:
   OS-level "version resource" equivalent to Windows' — a runtime
   `--version` flag is the portable convention instead.
 
-## Coverage on pull requests
+## Coverage in CI
 
 The [`coverage.yml`](../../.github/workflows/coverage.yml) workflow runs the test
-suite with coverage on every push and pull request that touches `apps/tetris/`, then uses
-[py-cov-action/python-coverage-comment-action](https://github.com/py-cov-action/python-coverage-comment-action)
-to post (and update) a coverage summary comment on the pull request, along
-with a diff-coverage report and the badge shown above.
+suite with coverage on every push and pull request that touches `apps/tetris/`. It fails
+below 100% coverage and shows the coverage table in the run's job summary.

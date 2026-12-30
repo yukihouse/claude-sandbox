@@ -15,8 +15,7 @@ on:
       - ".github/workflows/antarctica-viz-coverage.yml"
 
 permissions:
-  pull-requests: write
-  contents: write
+  contents: read
 
 jobs:
   test:
@@ -36,32 +35,12 @@ jobs:
         run: uv sync --locked --dev
 
       - name: Run tests with coverage
+        id: tests
         run: |
           uv run coverage run -m unittest discover -s tests -t .
           uv run coverage report -m
 
-      - name: Read custom coverage comment template
-        id: coverage_comment_template
-        working-directory: .
-        run: |
-          {
-            echo 'content<<COVERAGE_TEMPLATE_EOF'
-            cat .github/coverage-comment-template.md.j2
-            echo 'COVERAGE_TEMPLATE_EOF'
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Coverage comment
-        id: coverage_comment
-        uses: py-cov-action/python-coverage-comment-action@v3
-        with:
-          GITHUB_TOKEN: ${{ github.token }}
-          SUBPROJECT_ID: antarctica-viz
-          COVERAGE_PATH: apps/antarctica-viz
-          COMMENT_TEMPLATE: ${{ steps.coverage_comment_template.outputs.content }}
-
-      - name: Store Pull Request comment to be posted later
-        uses: actions/upload-artifact@v7
-        if: steps.coverage_comment.outputs.COMMENT_FILE_WRITTEN == 'true'
-        with:
-          name: python-coverage-comment-action-antarctica-viz
-          path: apps/antarctica-viz/python-coverage-comment-action*.txt
+      - name: Show coverage in the job summary
+        # Display only: the 100% gate is the "coverage report" in the step above.
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        run: uv run coverage report -m --format=markdown --fail-under=0 >> "$GITHUB_STEP_SUMMARY"
