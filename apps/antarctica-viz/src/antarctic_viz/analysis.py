@@ -134,7 +134,7 @@ def with_day_of_year(df: pd.DataFrame) -> pd.DataFrame:
     out["plot_date"] = pd.to_datetime(
         {"year": _REFERENCE_YEAR, "month": out["date"].dt.month, "day": out["date"].dt.day}
     )
-    out["doy"] = out["plot_date"].dt.dayofyear
+    out["doy"] = out["plot_date"].dt.day_of_year
     return out.reset_index(drop=True)
 
 
